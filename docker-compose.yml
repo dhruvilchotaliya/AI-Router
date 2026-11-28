@@ -1,0 +1,41 @@
+# Runs the LiteLLM fallback router in Docker (no Python needed on your PC).
+# Start:  docker compose up -d      Stop:  docker compose down
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: litellm-db
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5555:5432" 
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-litellm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-litellm_password}
+      POSTGRES_DB: ${POSTGRES_DB:-litellm}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-litellm} -d ${POSTGRES_DB:-litellm}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  litellm:
+    # Official LiteLLM database image (includes Prisma migrations and Admin UI)
+    image: ghcr.io/berriai/litellm-database:lts
+    container_name: free-ai-router
+    ports:
+      - "127.0.0.1:4000:4000"   # only reachable from this PC, not your network
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env                    # your API keys live here
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-litellm}:${POSTGRES_PASSWORD:-litellm_password}@db:5432/${POSTGRES_DB:-litellm}
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    restart: unless-stopped     # starts again automatically with Docker
+
+volumes:
+  postgres_data:

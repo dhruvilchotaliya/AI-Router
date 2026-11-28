@@ -1,0 +1,52 @@
+# LiteLLM proxy: one endpoint for Cline that automatically falls back
+# to the next provider when one hits its rate limit (429) or errors.
+#
+# Order of fallback is set in router_settings -> fallbacks below.
+# Model IDs change over time: check each provider's model list and
+# update the "model:" lines if a request fails with "model not found".
+
+model_list:
+  # 1. Google Gemini Flash (personal AI Studio key)
+  - model_name: gemini
+    litellm_params:
+      model: gemini/gemini-3.5-flash           # pinned: the "flash-latest" alias was returning 503 (overloaded)
+      api_key: os.environ/GEMINI_API_KEY
+
+  # 2. OpenRouter free: Nemotron 3 Ultra
+  - model_name: nemotron
+    litellm_params:
+      model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # 3. Groq: OpenAI's open-weight gpt-oss-120b
+  - model_name: groq
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+
+  # 4. OpenRouter auto-router: picks any available free model (last resort)
+  - model_name: openrouter-free
+    litellm_params:
+      model: openrouter/openrouter/free
+      api_key: os.environ/OPENROUTER_API_KEY
+
+  # Optional: uncomment if you add a Mistral key (free "Experiment" plan)
+  # - model_name: mistral
+  #   litellm_params:
+  #     model: mistral/codestral-latest
+  #     api_key: os.environ/MISTRAL_API_KEY
+
+router_settings:
+  # When "gemini" fails (rate limit, quota, outage), try these in order.
+  fallbacks:
+    - gemini: ["nemotron", "groq", "openrouter-free"]
+    - nemotron: ["groq", "openrouter-free"]
+    - groq: ["openrouter-free"]
+  num_retries: 1          # quick retry on the same provider before falling back
+  allowed_fails: 1        # after 1 failure in a minute, park that provider...
+  cooldown_time: 60       # ...for 60 seconds and skip straight to the fallback
+  timeout: 120
+
+general_settings:
+  # Local password that Cline uses to talk to this proxy (not a provider key).
+  master_key: os.environ/LITELLM_MASTER_KEY
